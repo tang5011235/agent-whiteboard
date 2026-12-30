@@ -1,0 +1,4 @@
+/target/
+/.senpi/
+*.tmp
+.DS_Store

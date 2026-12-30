@@ -1,0 +1,14 @@
+[package]
+name = "desktop-ui"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "agent-whiteboard"
+path = "src/main.rs"
+
+[dependencies]
+canvas-ir = { path = "../canvas-ir" }
+eframe = { workspace = true }
+egui = { workspace = true }
+mcp-bridge = { path = "../mcp-bridge" }

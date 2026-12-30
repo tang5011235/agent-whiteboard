@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Whiteboard 视图预览</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --wb-bg: var(--background, light-dark(#f3f4f7, #0e1014));
+    --wb-surface: var(--card, light-dark(#ffffff, #161920));
+    --wb-surface-2: var(--muted, light-dark(#eceef3, #1f232c));
+    --wb-ink: var(--foreground, light-dark(#14171d, #e8ebf2));
+    --wb-ink-2: var(--muted-foreground, light-dark(#5a6270, #96a0b2));
+    --wb-line: var(--border, light-dark(#d8dce4, #2c323e));
+    --wb-primary: var(--primary, light-dark(#1d4ed8, #7aa7ff));
+    --wb-danger: var(--destructive, light-dark(#c81e1e, #f87171));
+    --wb-warn: var(--warning, light-dark(#9a5b00, #fbbf24));
+    --wb-ok: var(--success, light-dark(#15803d, #4ade80));
+    --wb-sans: var(--font-sans, "Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "WenQuanYi Micro Hei", system-ui, sans-serif);
+    --wb-mono: var(--font-mono, "JetBrains Mono", "SFMono-Regular", "DejaVu Sans Mono", ui-monospace, monospace);
+  }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: transparent;
+    color: var(--wb-ink);
+    font-family: var(--wb-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body * { box-sizing: border-box; }
+  button { font: inherit; }
+
+  .wb-page { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 8px; }
+  .wb-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .wb-head h2 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+  .wb-head p { margin: 0; font-size: 11px; color: var(--wb-ink-2); }
+  .wb-scroll { overflow-x: auto; }
+  .wb-app {
+    min-width: 660px;
+    border: 1px solid var(--wb-line);
+    border-radius: 12px;
+    background: var(--wb-surface);
+    overflow: hidden;
+  }
+  .wb-radio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+  /* top bar */
+  .wb-topbar {
+    display: flex; align-items: center; gap: 12px;
+    height: 44px; padding: 0 12px;
+    background: var(--wb-surface-2);
+    border-bottom: 1px solid var(--wb-line);
+  }
+  .wb-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .wb-logo { width: 20px; height: 20px; border-radius: 5px; background: var(--wb-primary); display: grid; place-items: center; flex: none; }
+  .wb-logo svg { width: 13px; height: 13px; display: block; }
+  .wb-logo path { stroke: var(--wb-bg); stroke-width: 1.2; fill: none; }
+  .wb-logo circle { fill: var(--wb-bg); }
+  .wb-name { font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+  .wb-proj { font-size: 10.5px; color: var(--wb-ink-2); border-left: 1px solid var(--wb-line); padding-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wb-tabs {
+    margin: 0 auto; display: flex; gap: 2px; padding: 2px;
+    background: var(--wb-bg); border: 1px solid var(--wb-line); border-radius: 8px;
+  }
+  .wb-tab { font-size: 11px; font-weight: 550; color: var(--wb-ink-2); padding: 4px 12px; border-radius: 6px; cursor: pointer; user-select: none; white-space: nowrap; }
+  #wb-view-flow:checked ~ .wb-topbar .wb-tab-flow,
+  #wb-view-seq:checked ~ .wb-topbar .wb-tab-seq {
+    background: var(--wb-surface); color: var(--wb-ink); box-shadow: 0 0 0 1px var(--wb-line);
+  }
+  #wb-view-flow:focus-visible ~ .wb-topbar .wb-tab-flow,
+  #wb-view-seq:focus-visible ~ .wb-topbar .wb-tab-seq { outline: 2px solid var(--wb-primary); outline-offset: 1px; }
+  .wb-actions { display: flex; align-items: center; gap: 8px; }
+  .wb-mcp { display: flex; align-items: center; gap: 5px; font-size: 9.5px; color: var(--wb-ink-2); white-space: nowrap; }
+  .wb-mcp i { width: 6px; height: 6px; border-radius: 50%; background: var(--wb-ok); display: inline-block; }
+  .wb-btn-ghost { font-size: 10.5px; color: var(--wb-ink-2); background: transparent; border: 1px solid var(--wb-line); border-radius: 6px; padding: 4px 9px; cursor: pointer; white-space: nowrap; }
+
+  /* view panels */
+  .wb-panel { display: none; }
+  #wb-view-flow:checked ~ .wb-panel-flow,
+  #wb-view-seq:checked ~ .wb-panel-seq { display: grid; grid-template-columns: minmax(0, 1fr) 286px; }
+  @media (max-width: 860px) {
+    #wb-view-flow:checked ~ .wb-panel-flow,
+    #wb-view-seq:checked ~ .wb-panel-seq { grid-template-columns: 1fr; }
+    .wb-inspector { border-left: 0; border-top: 1px solid var(--wb-line); }
+  }
+
+  /* canvas */
+  .wb-canvas {
+    position: relative;
+    background-color: var(--wb-bg);
+    background-image: radial-gradient(color-mix(in srgb, var(--wb-ink) 13%, transparent) 1px, transparent 1px);
+    background-size: 16px 16px;
+  }
+  .wb-svg { display: block; width: 100%; height: auto; }
+  .wb-svg text { font-family: var(--wb-sans); }
+
+  .wb-kind { font-size: 7.4px; font-weight: 600; letter-spacing: .07em; fill: var(--wb-ink-2); }
+  .wb-kind-danger { fill: var(--wb-danger); }
+  .wb-title { font-size: 12px; font-weight: 600; fill: var(--wb-ink); }
+  .wb-title-sm { font-size: 11px; }
+  .wb-sub { font-family: var(--wb-mono); font-size: 8.4px; fill: var(--wb-ink-2); }
+  .wb-sub-sans { font-family: var(--wb-sans); }
+  .wb-ink-danger { fill: var(--wb-danger); }
+
+  .wb-card { fill: var(--wb-surface); stroke: var(--wb-line); stroke-width: 1; }
+  .wb-card-goal { fill: color-mix(in srgb, var(--wb-primary) 8%, var(--wb-surface)); stroke: color-mix(in srgb, var(--wb-primary) 42%, var(--wb-line)); }
+  .wb-card-impact { fill: var(--wb-surface-2); stroke-dasharray: 3 2; }
+  .wb-card-constraint { fill: color-mix(in srgb, var(--wb-warn) 12%, var(--wb-surface)); stroke: color-mix(in srgb, var(--wb-warn) 45%, var(--wb-line)); }
+  .wb-card-danger { fill: color-mix(in srgb, var(--wb-danger) 10%, var(--wb-surface)); stroke: var(--wb-danger); stroke-width: 1.5; }
+  .wb-card-selected { fill: color-mix(in srgb, var(--wb-primary) 7%, var(--wb-surface)); stroke: var(--wb-primary); stroke-width: 1.2; stroke-dasharray: none; }
+
+  .wb-edge { fill: none; stroke: var(--wb-ink-2); stroke-width: 1.1; stroke-linejoin: round; }
+  .wb-edge-danger { fill: none; stroke: var(--wb-danger); stroke-width: 1.2; stroke-linejoin: round; }
+  .wb-edge-dash { stroke-dasharray: 4 3; }
+  .wb-arrowhead { fill: var(--wb-ink-2); }
+  .wb-arrowhead-danger { fill: var(--wb-danger); }
+  .wb-arrowhead-open { fill: none; stroke: var(--wb-ink-2); stroke-width: 1.2; stroke-linejoin: round; }
+  .wb-elabel { font-size: 8.6px; fill: var(--wb-ink-2); paint-order: stroke; stroke: var(--wb-bg); stroke-width: 4px; stroke-linejoin: round; }
+  .wb-elabel-danger { fill: var(--wb-danger); }
+  .wb-elabel-mono { font-family: var(--wb-mono); font-size: 7.4px; }
+
+  .wb-pill { stroke-width: 1; }
+  .wb-pill-run { fill: color-mix(in srgb, var(--wb-warn) 14%, var(--wb-surface)); stroke: color-mix(in srgb, var(--wb-warn) 40%, var(--wb-line)); }
+  .wb-pill-done { fill: color-mix(in srgb, var(--wb-ok) 14%, var(--wb-surface)); stroke: color-mix(in srgb, var(--wb-ok) 40%, var(--wb-line)); }
+  .wb-dot-run { fill: var(--wb-warn); }
+  .wb-dot-done { fill: var(--wb-ok); }
+  .wb-pill-text { font-size: 7.4px; font-weight: 600; }
+  .wb-pill-text-run { fill: var(--wb-warn); }
+  .wb-pill-text-done { fill: var(--wb-ok); }
+  .wb-badge-danger { fill: var(--wb-danger); }
+  .wb-badge-text { font-size: 8px; font-weight: 650; fill: var(--wb-bg); }
+  .wb-anchor { fill: var(--wb-surface); stroke: var(--wb-primary); stroke-width: 1.2; }
+  .wb-marquee { fill: color-mix(in srgb, var(--wb-primary) 4%, transparent); stroke: var(--wb-primary); stroke-width: 1; stroke-dasharray: 5 4; }
+  .wb-handle { fill: var(--wb-surface); stroke: var(--wb-primary); stroke-width: 1.2; }
+
+  .wb-part { fill: var(--wb-surface); stroke: var(--wb-line); stroke-width: 1; }
+  .wb-life { stroke: var(--wb-line); stroke-width: 1; stroke-dasharray: 3 3; }
+  .wb-part-kind { font-size: 6.8px; letter-spacing: .08em; font-weight: 600; fill: var(--wb-ink-2); }
+  .wb-part-name { font-size: 11px; font-weight: 600; fill: var(--wb-ink); }
+  .wb-step-sel { fill: color-mix(in srgb, var(--wb-primary) 6%, transparent); }
+  .wb-grip { fill: var(--wb-ink-2); }
+  .wb-alt-frame { fill: none; stroke: var(--wb-line); stroke-width: 1; }
+  .wb-alt-else { fill: color-mix(in srgb, var(--wb-danger) 4%, transparent); }
+  .wb-alt-sep { stroke: var(--wb-line); stroke-width: 1; stroke-dasharray: 4 3; }
+  .wb-alt-head { fill: var(--wb-surface-2); stroke: var(--wb-line); stroke-width: 1; }
+  .wb-alt-tab { font-size: 8px; fill: var(--wb-ink-2); }
+
+  /* canvas hud */
+  .wb-zoom {
+    position: absolute; left: 10px; bottom: 10px;
+    display: flex; align-items: center; gap: 2px;
+    background: color-mix(in srgb, var(--wb-surface) 92%, transparent);
+    border: 1px solid var(--wb-line); border-radius: 8px; padding: 2px 4px;
+  }
+  .wb-zoom button { font-size: 11px; color: var(--wb-ink-2); background: transparent; border: 0; border-radius: 5px; padding: 2px 6px; cursor: pointer; }
+  .wb-zoom-val { font-size: 9.5px; font-variant-numeric: tabular-nums; color: var(--wb-ink); padding: 0 2px; min-width: 32px; text-align: center; }
+  .wb-vsep { width: 1px; height: 14px; background: var(--wb-line); margin: 0 3px; }
+  .wb-zoom-fit { font-size: 9.5px; }
+  .wb-hint { position: absolute; right: 10px; bottom: 12px; font-size: 9.5px; color: var(--wb-ink-2); }
+
+  /* inspector */
+  .wb-inspector {
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    background: var(--wb-surface); border-left: 1px solid var(--wb-line); min-width: 0;
+  }
+  .wb-insp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .wb-insp-title { font-size: 12px; font-weight: 650; }
+  .wb-chip { font-size: 9.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
+  .wb-chip-danger { color: var(--wb-danger); background: color-mix(in srgb, var(--wb-danger) 12%, transparent); border: 1px solid color-mix(in srgb, var(--wb-danger) 35%, transparent); }
+  .wb-insp-id { display: flex; justify-content: space-between; gap: 8px; font-family: var(--wb-mono); font-size: 9.5px; color: var(--wb-ink-2); }
+  .wb-field { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; color: var(--wb-ink-2); min-width: 0; }
+  .wb-field input, .wb-field textarea {
+    width: 100%; font-family: var(--wb-sans); font-size: 11px; line-height: 1.45; color: var(--wb-ink);
+    background: var(--wb-bg); border: 1px solid var(--wb-line); border-radius: 6px; padding: 6px 8px; resize: none;
+  }
+  .wb-field input { height: 29px; padding: 4px 8px; }
+  .wb-field .wb-mono { font-family: var(--wb-mono); font-size: 10px; }
+  .wb-field input:focus-visible, .wb-field textarea:focus-visible, .wb-btn-primary:focus-visible, .wb-seg button:focus-visible { outline: 2px solid var(--wb-primary); outline-offset: 1px; }
+  .wb-amb {
+    display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border-radius: 8px;
+    background: color-mix(in srgb, var(--wb-danger) 9%, var(--wb-surface));
+    border: 1px solid color-mix(in srgb, var(--wb-danger) 32%, var(--wb-line));
+  }
+  .wb-amb-head { font-size: 10px; font-weight: 650; color: var(--wb-danger); }
+  .wb-amb p { margin: 0; font-size: 11px; line-height: 1.5; color: var(--wb-ink); }
+  .wb-btn-primary {
+    width: 100%; font-size: 11.5px; font-weight: 600; padding: 8px 12px; border-radius: 7px;
+    border: 0; background: var(--wb-primary); color: var(--wb-bg); cursor: pointer;
+  }
+  .wb-meta { font-size: 9.5px; line-height: 1.45; color: var(--wb-ink-2); overflow-wrap: anywhere; }
+  .wb-route { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--wb-ink-2); }
+  .wb-route-box {
+    flex: 1; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    background: var(--wb-bg); border: 1px solid var(--wb-line); border-radius: 6px; padding: 5px 8px;
+    font-size: 11px; color: var(--wb-ink); min-width: 0;
+  }
+  .wb-route-box span { color: var(--wb-ink-2); font-size: 9px; }
+  .wb-two { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (max-width: 860px) {
+    .wb-two { grid-template-columns: 1fr 1fr; gap: 8px; }
+  }
+  .wb-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; background: var(--wb-bg); border: 1px solid var(--wb-line); border-radius: 7px; height: 29px; }
+  .wb-seg button { border: 0; background: transparent; font-size: 10.5px; color: var(--wb-ink-2); border-radius: 5px; padding: 2px 0; cursor: pointer; }
+  .wb-seg .wb-seg-on { background: var(--wb-surface); color: var(--wb-ink); font-weight: 600; box-shadow: 0 0 0 1px var(--wb-line); }
+  .wb-errcodes { display: flex; gap: 6px; flex-wrap: wrap; }
+  .wb-errcode { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--wb-line); background: var(--wb-bg); border-radius: 6px; font-family: var(--wb-mono); font-size: 9.5px; color: var(--wb-ink); }
+  .wb-errcode b { color: var(--wb-danger); font-weight: 600; }
+
+  .wb-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 10px; color: var(--wb-ink-2); }
+  .wb-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .wb-legend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; flex: none; }
+  .wb-leg-amb { background: color-mix(in srgb, var(--wb-danger) 12%, transparent); border: 1px solid var(--wb-danger); }
+  .wb-leg-dangle { width: 18px; height: 6px; display: inline-block; flex: none; }
+  .wb-leg-dangle line { stroke: var(--wb-danger); stroke-width: 1.6; stroke-dasharray: 4 3; }
+  .wb-leg-sel { background: color-mix(in srgb, var(--wb-primary) 8%, transparent); border: 1px dashed var(--wb-primary); }
+  .wb-leg-done { background: color-mix(in srgb, var(--wb-ok) 16%, transparent); border: 1px solid var(--wb-ok); }
+</style>
+</head>
+<body>
+<main class="wb-page">
+  <div class="wb-head">
+    <h2>Agent Whiteboard 视图预览</h2>
+    <p>顶部标签切换 流程图 / 时序图</p>
+  </div>
+
+  <div class="wb-scroll">
+    <div class="wb-app">
+      <input class="wb-radio" type="radio" name="wb-view" id="wb-view-flow" checked>
+      <input class="wb-radio" type="radio" name="wb-view" id="wb-view-seq">
+
+      <header class="wb-topbar">
+        <div class="wb-brand">
+          <span class="wb-logo" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M4 4 L12 5 M4 4 L7 12 M12 5 L7 12"/><circle cx="4" cy="4" r="1.6"/><circle cx="12" cy="5" r="1.6"/><circle cx="7" cy="12" r="1.6"/></svg>
+          </span>
+          <span class="wb-name">Agent Whiteboard</span>
+          <span class="wb-proj">登录鉴权重构</span>
+        </div>
+        <nav class="wb-tabs" aria-label="视图切换">
+          <label class="wb-tab wb-tab-flow" for="wb-view-flow">流程图</label>
+          <label class="wb-tab wb-tab-seq" for="wb-view-seq">时序图</label>
+        </nav>
+        <div class="wb-actions">
+          <span class="wb-mcp"><i></i>MCP 已连接</span>
+          <button class="wb-btn-ghost" type="button">导出 Mermaid</button>
+        </div>
+      </header>
+
+      <section class="wb-panel wb-panel-flow" aria-label="流程图视图">
+        <div class="wb-canvas">
+          <svg class="wb-svg" viewBox="0 0 660 520" role="img" aria-label="流程图：登录鉴权重构，包含 Goal、Logic、Decision、Impact、Task、Constraint 节点；一个待确认歧义节点、一条悬空分支，以及 4 个被框选的节点">
+            <defs>
+              <marker id="wb-arr" markerWidth="8" markerHeight="7" refX="7.2" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                <path class="wb-arrowhead" d="M0 0 L8 3.5 L0 7 Z"/>
+              </marker>
+              <marker id="wb-arr-danger" markerWidth="8" markerHeight="7" refX="7.2" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                <path class="wb-arrowhead-danger" d="M0 0 L8 3.5 L0 7 Z"/>
+              </marker>
+            </defs>
+
+            <path class="wb-edge" d="M330 70 V93" marker-end="url(#wb-arr)"/>
+            <path class="wb-edge" d="M325 150 V175" marker-end="url(#wb-arr)"/>
+            <path class="wb-edge" d="M325 268 V299" marker-end="url(#wb-arr)"/>
+            <text class="wb-elabel" x="334" y="288">有效</text>
+
+            <path class="wb-edge-danger" d="M229 222 H191" marker-end="url(#wb-arr-danger)"/>
+            <text class="wb-elabel wb-elabel-danger" x="210" y="212" text-anchor="middle">无效</text>
+
+            <path class="wb-edge-danger wb-edge-dash" d="M421 222 H546"/>
+            <path class="wb-edge-danger" d="M546 213 V231" style="stroke-width:1.6"/>
+            <text class="wb-elabel wb-elabel-danger" x="424" y="204">缺少分支：刷新过期处理</text>
+            <rect class="wb-badge-danger" x="558" y="194" width="48" height="16" rx="8"/>
+            <text class="wb-badge-text" x="582" y="205.5" text-anchor="middle">待确认</text>
+
+            <path class="wb-edge" d="M315 358 V393" marker-end="url(#wb-arr)"/>
+            <path class="wb-edge" d="M196 422 H214" marker-end="url(#wb-arr)"/>
+            <path class="wb-edge wb-edge-dash" d="M415 422 H432"/>
+            <path class="wb-edge" d="M455 329 H459 V312 H464" marker-end="url(#wb-arr)"/>
+
+            <rect class="wb-marquee" x="200" y="278" width="447" height="190" rx="4"/>
+            <rect class="wb-handle" x="197" y="275" width="6" height="6" rx="1"/>
+            <rect class="wb-handle" x="644" y="275" width="6" height="6" rx="1"/>
+            <rect class="wb-handle" x="197" y="465" width="6" height="6" rx="1"/>
+            <rect class="wb-handle" x="644" y="465" width="6" height="6" rx="1"/>
+            <rect class="wb-chip-sel-bg" x="470" y="260" width="177" height="21" rx="10.5" style="fill:color-mix(in srgb, var(--wb-primary) 12%, var(--wb-surface)); stroke: color-mix(in srgb, var(--wb-primary) 35%, var(--wb-line)); stroke-width: 1"/>
+            <text x="558.5" y="274.5" text-anchor="middle" style="font-size:8.4px; font-weight:600; fill: var(--wb-primary)">已框选 4 节点 · Agent 可读取</text>
+
+            <g>
+              <rect class="wb-card wb-card-goal" x="205" y="10" width="250" height="60" rx="9"/>
+              <text class="wb-kind" x="217" y="26">GOAL · 验收标准</text>
+              <text class="wb-title" x="217" y="44">登录鉴权重构</text>
+              <text class="wb-sub wb-sub-sans" x="217" y="59">AC：旧 Token 平滑迁移 · 刷新失败 401</text>
+            </g>
+
+            <g>
+              <rect class="wb-card" x="215" y="94" width="220" height="56" rx="9"/>
+              <text class="wb-kind" x="227" y="109">LOGIC</text>
+              <text class="wb-title" x="227" y="127">解析 JWT &amp; 校验签名</text>
+              <text class="wb-sub" x="227" y="142">src/auth.ts:12-45</text>
+            </g>
+
+            <g>
+              <polygon class="wb-card" points="325,176 421,222 325,268 229,222"/>
+              <text class="wb-kind" x="325" y="213" text-anchor="middle">DECISION</text>
+              <text class="wb-title" x="325" y="231" text-anchor="middle">Token 有效？</text>
+            </g>
+
+            <g>
+              <rect class="wb-card" x="18" y="194" width="172" height="56" rx="9"/>
+              <text class="wb-kind" x="30" y="217">LOGIC · 异常路径</text>
+              <text class="wb-title" x="30" y="236">返回 401 &amp; 清除 Cookie</text>
+            </g>
+
+            <g>
+              <rect class="wb-card wb-card-impact wb-card-selected" x="205" y="300" width="250" height="58" rx="9"/>
+              <text class="wb-kind" x="217" y="315">IMPACT · 现有代码影响面</text>
+              <text class="wb-title" x="217" y="333">鉴权中间件 · 6 处调用方</text>
+              <text class="wb-sub" x="217" y="349">src/auth/middleware.ts:12-45</text>
+            </g>
+
+            <g>
+              <rect class="wb-card wb-card-selected" x="215" y="394" width="200" height="56" rx="9"/>
+              <text class="wb-kind" x="227" y="410">TASK</text>
+              <rect class="wb-pill wb-pill-run" x="345" y="400" width="60" height="17" rx="8.5"/>
+              <circle class="wb-dot-run" cx="355" cy="408.5" r="2.4"/>
+              <text class="wb-pill-text wb-pill-text-run" x="361" y="411.5">Running</text>
+              <text class="wb-title" x="227" y="430">Refresh Token 轮转</text>
+              <circle class="wb-anchor" cx="215" cy="422" r="3"/>
+              <circle class="wb-anchor" cx="415" cy="422" r="3"/>
+              <circle class="wb-anchor" cx="315" cy="394" r="3"/>
+              <circle class="wb-anchor" cx="315" cy="450" r="3"/>
+            </g>
+
+            <g>
+              <rect class="wb-card wb-card-constraint wb-card-selected" x="432" y="386" width="200" height="72" rx="7"/>
+              <text class="wb-kind" x="444" y="402">CONSTRAINT · 强约束便签</text>
+              <text class="wb-title wb-title-sm" x="444" y="421">Refresh Token 单次使用，</text>
+              <text class="wb-title wb-title-sm" x="444" y="437">重放即吊销</text>
+            </g>
+
+            <g>
+              <rect class="wb-card wb-card-selected" x="464" y="286" width="176" height="52" rx="9"/>
+              <text class="wb-kind" x="476" y="301">TASK</text>
+              <rect class="wb-pill wb-pill-done" x="580" y="291" width="48" height="17" rx="8.5"/>
+              <circle class="wb-dot-done" cx="589" cy="299.5" r="2"/>
+              <text class="wb-pill-text wb-pill-text-done" x="595" y="302.5">Done</text>
+              <text class="wb-title wb-title-sm" x="476" y="319">旧 Token 兼容层</text>
+            </g>
+
+            <g>
+              <rect class="wb-card wb-card-danger" x="18" y="380" width="178" height="86" rx="9"/>
+              <text class="wb-kind wb-kind-danger" x="30" y="402">DECISION · 歧义</text>
+              <text class="wb-title" x="30" y="421">并发刷新策略？</text>
+              <text class="wb-sub wb-sub-sans wb-ink-danger" x="30" y="437">两个标签页同时刷新时：</text>
+              <text class="wb-sub wb-sub-sans wb-ink-danger" x="30" y="451">复用还是全部吊销？</text>
+              <rect class="wb-badge-danger" x="140" y="372" width="50" height="16" rx="8"/>
+              <text class="wb-badge-text" x="165" y="383.5" text-anchor="middle">待确认</text>
+            </g>
+          </svg>
+
+          <div class="wb-zoom">
+            <button type="button" aria-label="缩小">−</button>
+            <span class="wb-zoom-val">100%</span>
+            <button type="button" aria-label="放大">+</button>
+            <span class="wb-vsep"></span>
+            <button type="button" class="wb-zoom-fit">适配居中</button>
+          </div>
+          <div class="wb-hint">空白拖拽平移 · 滚轮缩放 · 双击编辑 · 右键菜单</div>
+        </div>
+
+        <aside class="wb-inspector" aria-label="属性检视面板">
+          <div class="wb-insp-head">
+            <span class="wb-insp-title">检视</span>
+            <span class="wb-chip wb-chip-danger">待确认</span>
+          </div>
+          <div class="wb-insp-id"><span>n_concurrent_refresh</span><span>Decision</span></div>
+          <label class="wb-field">
+            <span>名称 label</span>
+            <input type="text" value="并发刷新策略？">
+          </label>
+          <label class="wb-field">
+            <span>代码引用 code_ref</span>
+            <input class="wb-mono" type="text" value="src/auth/refresh.ts:20-88">
+          </label>
+          <div class="wb-amb">
+            <div class="wb-amb-head">歧义 · Agent 提问</div>
+            <p>两个标签页同时刷新时：复用同一个新 Token，还是全部吊销？</p>
+          </div>
+          <label class="wb-field">
+            <span>你的决策 resolution</span>
+            <textarea rows="3" placeholder="填写决策，确认后消除红色警告…"></textarea>
+          </label>
+          <button class="wb-btn-primary" type="button">确认决策</button>
+          <div class="wb-meta">连线 2 条 · n_token_valid → n_concurrent_refresh → n_refresh_task</div>
+        </aside>
+      </section>
+
+      <section class="wb-panel wb-panel-seq" aria-label="时序图视图">
+        <div class="wb-canvas">
+          <svg class="wb-svg" viewBox="0 0 660 520" role="img" aria-label="时序图：登录与刷新令牌。参与者 Client、API Gateway、Auth Service、Redis、OAuth Provider；包含 alt 异常块、同步与异步箭头，以及一条待确认的歧义步骤">
+            <defs>
+              <marker id="wb-s-arr" markerWidth="8" markerHeight="7" refX="7.2" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                <path class="wb-arrowhead" d="M0 0 L8 3.5 L0 7 Z"/>
+              </marker>
+              <marker id="wb-s-arr-danger" markerWidth="8" markerHeight="7" refX="7.2" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                <path class="wb-arrowhead-danger" d="M0 0 L8 3.5 L0 7 Z"/>
+              </marker>
+              <marker id="wb-s-arr-open" markerWidth="8" markerHeight="7" refX="7.2" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                <path class="wb-arrowhead-open" d="M0 0 L8 3.5 L0 7"/>
+              </marker>
+            </defs>
+
+            <line class="wb-life" x1="62" y1="50" x2="62" y2="482"/>
+            <line class="wb-life" x1="196" y1="50" x2="196" y2="482"/>
+            <line class="wb-life" x1="330" y1="50" x2="330" y2="482"/>
+            <line class="wb-life" x1="464" y1="50" x2="464" y2="482"/>
+            <line class="wb-life" x1="598" y1="50" x2="598" y2="482"/>
+
+            <g>
+              <rect class="wb-part" x="7" y="10" width="110" height="40" rx="8"/>
+              <text class="wb-part-kind" x="17" y="25">CLIENT</text>
+              <text class="wb-part-name" x="17" y="42">Client · 浏览器</text>
+            </g>
+            <g>
+              <rect class="wb-part" x="141" y="10" width="110" height="40" rx="8"/>
+              <text class="wb-part-kind" x="151" y="25">SERVICE</text>
+              <text class="wb-part-name" x="151" y="42">API Gateway</text>
+            </g>
+            <g>
+              <rect class="wb-part" x="275" y="10" width="110" height="40" rx="8"/>
+              <text class="wb-part-kind" x="285" y="25">SERVICE</text>
+              <text class="wb-part-name" x="285" y="42">Auth Service</text>
+            </g>
+            <g>
+              <rect class="wb-part" x="409" y="10" width="110" height="40" rx="8"/>
+              <text class="wb-part-kind" x="419" y="25">DATABASE</text>
+              <text class="wb-part-name" x="419" y="42">Redis</text>
+            </g>
+            <g>
+              <rect class="wb-part" x="543" y="10" width="110" height="40" rx="8"/>
+              <text class="wb-part-kind" x="553" y="25">EXTERNAL</text>
+              <text class="wb-part-name" x="553" y="42">OAuth Provider</text>
+            </g>
+
+            <line class="wb-edge" x1="62" y1="82" x2="196" y2="82" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="129" y="74" text-anchor="middle">POST /auth/login</text>
+            <text class="wb-elabel wb-elabel-mono" x="129" y="95" text-anchor="middle">{email, password} → {access, refresh}</text>
+
+            <line class="wb-edge" x1="196" y1="120" x2="330" y2="120" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="263" y="112" text-anchor="middle">login(email, password)</text>
+
+            <line class="wb-edge" x1="330" y1="158" x2="464" y2="158" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="397" y="150" text-anchor="middle">GET user:{id}</text>
+            <text class="wb-elabel wb-elabel-mono" x="397" y="171" text-anchor="middle">{id, hash, role}</text>
+
+            <rect class="wb-alt-else" x="137" y="273" width="396" height="58"/>
+            <rect class="wb-alt-frame" x="136" y="184" width="398" height="148" rx="4"/>
+            <rect class="wb-alt-head" x="136" y="176" width="112" height="18" rx="4"/>
+            <text class="wb-alt-tab" x="143" y="188"><tspan font-weight="700">alt</tspan> [凭证有效]</text>
+            <line class="wb-alt-sep" x1="136" y1="272" x2="534" y2="272"/>
+            <text class="wb-alt-tab" x="143" y="287"><tspan font-weight="700">else</tspan> [凭证无效 / 过期]</text>
+
+            <line class="wb-edge" x1="330" y1="212" x2="196" y2="212" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="263" y="204" text-anchor="middle">200 {access, refresh}</text>
+
+            <line class="wb-edge wb-edge-dash" x1="330" y1="248" x2="464" y2="248" marker-end="url(#wb-s-arr-open)"/>
+            <text class="wb-elabel" x="397" y="240" text-anchor="middle">SET refresh:{jti} TTL 7d</text>
+
+            <line class="wb-edge-danger" x1="330" y1="312" x2="196" y2="312" marker-end="url(#wb-s-arr-danger)"/>
+            <text class="wb-elabel wb-elabel-danger" x="263" y="304" text-anchor="middle">401 INVALID_CREDENTIALS</text>
+
+            <line class="wb-edge" x1="196" y1="360" x2="62" y2="360" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="129" y="352" text-anchor="middle">Set-Cookie: refresh=…</text>
+
+            <rect class="wb-step-sel" x="4" y="376" width="536" height="48" rx="6"/>
+            <circle class="wb-grip" cx="13" cy="395" r="1.25"/><circle class="wb-grip" cx="18" cy="395" r="1.25"/>
+            <circle class="wb-grip" cx="13" cy="401" r="1.25"/><circle class="wb-grip" cx="18" cy="401" r="1.25"/>
+            <circle class="wb-grip" cx="13" cy="407" r="1.25"/><circle class="wb-grip" cx="18" cy="407" r="1.25"/>
+            <line class="wb-edge-danger" x1="62" y1="405" x2="196" y2="405" marker-end="url(#wb-s-arr-danger)"/>
+            <text class="wb-elabel" x="129" y="397" text-anchor="middle">POST /auth/refresh</text>
+            <rect class="wb-badge-danger" x="180" y="381" width="46" height="15" rx="7.5"/>
+            <text class="wb-badge-text" x="203" y="391.5" text-anchor="middle">待确认</text>
+            <text class="wb-elabel wb-elabel-mono" x="129" y="420" text-anchor="middle">{refreshToken} → {access, refresh}</text>
+
+            <line class="wb-edge" x1="196" y1="448" x2="330" y2="448" marker-end="url(#wb-s-arr)"/>
+            <text class="wb-elabel" x="263" y="440" text-anchor="middle">rotateRefresh(token)</text>
+
+            <line class="wb-edge wb-edge-dash" x1="330" y1="478" x2="598" y2="478" marker-end="url(#wb-s-arr-open)"/>
+            <text class="wb-elabel" x="464" y="470" text-anchor="middle">revoke(oldToken)</text>
+          </svg>
+
+          <div class="wb-zoom">
+            <button type="button" aria-label="缩小">−</button>
+            <span class="wb-zoom-val">100%</span>
+            <button type="button" aria-label="放大">+</button>
+            <span class="wb-vsep"></span>
+            <button type="button" class="wb-zoom-fit">适配居中</button>
+          </div>
+          <div class="wb-hint">点箭头选中 · 拖拽换序 · 滚轮缩放</div>
+        </div>
+
+        <aside class="wb-inspector" aria-label="步骤契约检视面板">
+          <div class="wb-insp-head">
+            <span class="wb-insp-title">步骤检视</span>
+            <span class="wb-chip wb-chip-danger">待确认</span>
+          </div>
+          <div class="wb-insp-id"><span>s_refresh</span><span>Sync</span></div>
+          <div class="wb-route">
+            <span class="wb-route-box">Client <span>▾</span></span>
+            <span aria-hidden="true">→</span>
+            <span class="wb-route-box">API Gateway <span>▾</span></span>
+          </div>
+          <div class="wb-two">
+            <label class="wb-field">
+              <span>名称 label</span>
+              <input type="text" value="POST /auth/refresh">
+            </label>
+            <div class="wb-field">
+              <span>调用模式 mode</span>
+              <div class="wb-seg" role="group" aria-label="同步或异步">
+                <button type="button" class="wb-seg-on">同步 Sync</button>
+                <button type="button">异步 Async</button>
+              </div>
+            </div>
+          </div>
+          <div class="wb-two">
+            <label class="wb-field">
+              <span>请求 contract.request</span>
+              <textarea class="wb-mono" rows="2">{ refreshToken: string }</textarea>
+            </label>
+            <label class="wb-field">
+              <span>响应 contract.response</span>
+              <textarea class="wb-mono" rows="2">{ accessToken: string; refreshToken: string }</textarea>
+            </label>
+          </div>
+          <div class="wb-field">
+            <span>错误码 contract.errors</span>
+            <div class="wb-errcodes">
+              <span class="wb-errcode"><b>401</b> TOKEN_EXPIRED</span>
+              <span class="wb-errcode"><b>409</b> REFRESH_REUSED</span>
+            </div>
+          </div>
+          <div class="wb-amb">
+            <div class="wb-amb-head">歧义 · Agent 提问</div>
+            <p>两个标签页同时刷新时：复用同一个新 Token，还是全部吊销？</p>
+          </div>
+          <label class="wb-field">
+            <span>你的决策 resolution</span>
+            <textarea rows="2" placeholder="填写决策，确认后消除红色警告…"></textarea>
+          </label>
+          <button class="wb-btn-primary" type="button">确认决策</button>
+        </aside>
+      </section>
+    </div>
+  </div>
+
+  <div class="wb-legend" aria-label="图例">
+    <span><i class="wb-leg-amb"></i>红框 + 待确认 = 未消解歧义</span>
+    <span><svg class="wb-leg-dangle" viewBox="0 0 18 6" aria-hidden="true"><line x1="1" y1="3" x2="17" y2="3"/></svg>红色虚线断头 = 悬空分支</span>
+    <span><i class="wb-leg-sel"></i>虚线框 + 淡色 = 框选范围（供 MCP 读取）</span>
+    <span><i class="wb-leg-done"></i>Done / Running = Task 执行状态</span>
+  </div>
+</main>
+</body>
+</html>
