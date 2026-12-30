@@ -1,6 +1,6 @@
 # AGENTS.md — Agent Whiteboard
 
-本地桌面白板，把编码前的逻辑对齐从聊天搬出来：外部 Coding Agent 通过 MCP 申请登记当前项目目录、在项目下的画布上画流程图 / 时序图并标红 "待确认" 歧义，人在白板上切换项目与画布 review、填决策，确认后的画布或所选子图再由 MCP 读回作为编码约束。栈：Rust 1.99 workspace + egui/eframe 0.38（glow 渲染）+ tokio + JSON-RPC 2.0 MCP server。当前 98 个测试（canvas-ir 81、mcp-bridge 单元 12、transport 5），非 git 仓库。
+本地桌面白板，把编码前的逻辑对齐从聊天搬出来：外部 Coding Agent 通过 MCP 申请登记当前项目目录、在项目下的画布上画流程图 / 时序图并标红 "待确认" 歧义，人在白板上切换项目与画布 review、填决策，确认后的画布或所选子图再由 MCP 读回作为编码约束。栈：Rust 1.99 workspace + egui/eframe 0.38（glow 渲染）+ tokio + JSON-RPC 2.0 MCP server。当前 98 个测试（canvas-ir 81、mcp-bridge 单元 12、transport 5），已托管于 GitHub：`tang5011235/agent-whiteboard`（private，默认分支 `main`）。
 
 ## 目录结构
 
